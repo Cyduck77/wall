@@ -37,6 +37,10 @@ government agency agencies microsoft google zero-day zero day remote code execut
 claims claimed stolen leak leaked leaks exposed exposes impacts impacted affecting affected""".split())
 
 GREEK_RE = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+GENERIC |= set("""χακερ χακερς κυβερνοεπιθεση κυβερνοεπιθεσεις κυβερνοασφαλεια διαρροη διαρροες δεδομενων δεδομενα
+προσωπικα προσωπικων επιθεση επιθεσεις απατη απατες απατεωνες ασφαλεια ασφαλειας πολιτες πολιτων προσοχη νεα νεο
+ηλεκτρονικη ηλεκτρονικου ηλεκτρονικες ψηφιακη ψηφιακες λογαριασμους λογαριασμων κωδικους μηνυματα μηνυματων
+εταιρεια εταιρειες τραπεζα τραπεζες στοιχεια στοιχειων χρηστες χρηστων ransomware phishing sms email""".split())
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
 TOKEN_RE = re.compile(r"[a-z0-9\u03b1-\u03c9][a-z0-9\u03b1-\u03c9\-\.]{2,}")
 
@@ -172,6 +176,9 @@ def build_stories(items):
     rare = [{t for t in ts if df[t] <= rare_cut and t not in GENERIC and not t.isdigit()} for ts in toks]
     cves = [{c.upper() for c in CVE_RE.findall(it["title"])} for it in items]
     links = [{norm_link(it.get("url")), norm_link(it.get("ext"))} - {None} for it in items]
+    # acronyms such as ΑΠΘ, ΑΑΔΕ, ΔΕΗ, OTE name a specific organisation
+    acr = [{fold(a) for a in re.findall(r"\b[Α-ΩA-Z]{2,6}\b", it["title"])} - {"sms", "eu", "uk", "us", "it", "ai", "ceo"}
+           for it in items]
 
     clusters = []      # dict(members, vec_sum, rare, cves, links, last, has_leak, victim_toks)
     for i, it in enumerate(items):
@@ -198,8 +205,13 @@ def build_stories(items):
                     best, best_score = c, 2.0
                     break
                 continue
+            same_source = it["source"] in c["sources"]
             if cves[i] and c["cves"] and not (cves[i] & c["cves"]):
                 continue                     # different CVEs = different stories
+            if links[i] & c["links"] or cves[i] & c["cves"]:
+                pass
+            elif same_source:
+                continue                     # one account/outlet posting twice = two incidents
             if links[i] & c["links"] or cves[i] & c["cves"]:
                 best, best_score = c, 2.0
                 break
@@ -207,17 +219,20 @@ def build_stories(items):
             s = float(vecs[i] @ cvec)
             greek = bool(GREEK_RE.search(it["title"]))
             shared = rare[i] & c["rare"]
-            if (s >= hi and not greek) or (s >= mid and shared) or \
-               (greek and (len(shared) >= 2 or (shared and s >= mid * 0.5))):
+            if (not greek and (s >= hi or (s >= mid and shared))) or \
+               (greek and (len(shared) >= 2 or (acr[i] & c["acr"]))):
                 if s > best_score:
                     best, best_score = c, s
         if best is None:
             best = {"members": [], "vec_sum": np.zeros_like(vecs[i]), "rare": set(), "cves": set(),
-                    "links": set(), "all_toks": set(), "has_leak": False, "victim_toks": set(), "vnames": set(), "text": "", "last": ts}
+                    "links": set(), "all_toks": set(), "has_leak": False, "victim_toks": set(), "vnames": set(), "text": "", "last": ts,
+                    "sources": set(), "acr": set()}
             clusters.append(best)
         if it["kind"] == "hibp":
             best["hibp"] = True
         best["members"].append(it)
+        best["sources"].add(it["source"])
+        best["acr"] |= acr[i]
         best["vec_sum"] += vecs[i]
         best["rare"] |= rare[i]
         best["cves"] |= cves[i]
@@ -252,7 +267,7 @@ def build_stories(items):
             "first_seen": ms[0]["published"],
             "updated": ms[-1]["published"],
             "_member_cves": [c for m in ms for c in m.get("cves", [])],
-            "regions": ordered_regions(detect_regions([m["title"] for m in ms] + [m.get("victim", "") for m in ms])),
+            "regions": story_regions(ms, head),
             "sources": [{"name": m["source"], "url": m["url"], "title": m["title"],
                          "published": m["published"], "kind": m["kind"],
                          **({"platform": m["platform"]} if m.get("platform") else {})} for m in srcs],
@@ -260,6 +275,18 @@ def build_stories(items):
     stories = bundle_claims(stories)
     stories.sort(key=lambda s: s["updated"], reverse=True)
     return stories
+
+
+def story_regions(ms, head):
+    per = Counter()
+    for m in ms:
+        for r in detect_regions([m["title"], m.get("victim", "")]):
+            per[r] += 1
+    head_r = detect_regions([head["title"], head.get("victim", "")])
+    keep = {r for r, n in per.items() if r in head_r or n >= 2 or len(ms) <= 2}
+    if keep & {"GR", "CY"}:
+        keep.add("EU")
+    return ordered_regions(keep)
 
 
 def is_claim(story):

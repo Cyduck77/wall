@@ -79,7 +79,7 @@ def fetch_rss(name, url, kind):
         if "news.google.com" in url:
             m = re.search(r"\s+-\s+([^-]+)$", title)
             if m and name in GNEWS_OUTLETS:
-                source = m.group(1).strip()          # the real outlet, e.g. "Kathimerini"
+                source = re.sub(r"^https?://(www\.)?|/+$", "", m.group(1).strip())  # real outlet, e.g. "Kathimerini"
             title = re.sub(r"\s+-\s+[^-]+$", "", title)
         if re.search(SKIP_TITLE, title, re.I):
             continue
@@ -371,7 +371,7 @@ def main():
     prev = prev_state.get("items", [])
     cve_cache = prev_state.get("cve_cache", {})
     # re-apply today's filters to stored items, so rule changes clean up the history too
-    blocked = {"Sophos News", "SC Media", "GBHackers"}
+    blocked = {"Sophos News", "SC Media", "GBHackers", "ENISA"}
     prev = [p for p in prev if p["source"] not in blocked
             and not re.search(SKIP_TITLE, p["title"], re.I)
             and (p["source"] not in STRICT or is_security(p["title"]))
