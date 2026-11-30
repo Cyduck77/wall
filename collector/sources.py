@@ -40,6 +40,13 @@ RSS = [
     ("SANS ISC", "https://isc.sans.edu/rssfeed_full.xml", "vendor"),
     # --- advisories ---
     ("CISA", "https://www.cisa.gov/cybersecurity-advisories/all.xml", "advisory"),
+    # --- regional: Greece, Cyprus, EU, UK ---
+    ("SecNews.gr", "https://www.secnews.gr/feed/", "news"),
+    ("Greek press", "https://news.google.com/rss/search?q=" + "(κυβερνοεπίθεση+OR+χάκερ+OR+χάκερς+OR+%22διαρροή+δεδομένων%22+OR+ransomware+OR+κυβερνοασφάλεια+OR+%22δίωξη+ηλεκτρονικού+εγκλήματος%22)+when:7d&hl=el&gl=GR&ceid=GR:el", "news"),
+    ("Cypriot press", "https://news.google.com/rss/search?q=" + "(κυβερνοεπίθεση+OR+χάκερ+OR+%22διαρροή+δεδομένων%22+OR+ransomware+OR+cyberattack+OR+hackers+OR+%22data+breach%22)+Κύπρος+OR+Cyprus+when:7d&hl=el&gl=CY&ceid=CY:el", "news"),
+    ("eKathimerini", "https://news.google.com/rss/search?q=site:ekathimerini.com+(cyber+OR+hackers+OR+breach+OR+ransomware+OR+scam)+when:7d&hl=en-US&gl=US&ceid=US:en", "news"),
+    ("NCSC UK", "https://www.ncsc.gov.uk/api/1/services/v1/news-rss-feed.xml", "advisory"),
+    ("ENISA", "https://www.enisa.europa.eu/media/news-items/news-wires/RSS", "advisory"),
     # --- community ---
     # Reddit blocks GitHub Actions IPs (429/404) -> re-add later via a different route
 ]
@@ -48,7 +55,9 @@ HIBP_BREACHES = "https://haveibeenpwned.com/api/v3/breaches"   # free, no key
 CISA_KEV = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 RANSOMWARE_LIVE = "https://api.ransomware.live/v2/recentvictims"
 
-STRICT = {"Cybernews", "The Register", "Hackread"}
+STRICT = {"Cybernews", "The Register", "Hackread", "SecNews.gr", "Greek press", "Cypriot press", "eKathimerini"}
+# Google News feeds that aggregate many outlets: show the real outlet as the source
+GNEWS_OUTLETS = {"Greek press", "Cypriot press"}
 SKIP_TITLE = r"^ISC Stormcast|^Sponsored|^\[sponsored\]|webinar"
 
 # --- social (no accounts needed: public endpoints) ---

@@ -71,7 +71,11 @@ header{position:sticky;top:0;z-index:20;background:rgba(10,14,11,.94);backdrop-f
 .chip.on .ti,.chip.on .n{color:#06110a}
 
 /* source switch */
-.sourcebar{display:flex;align-items:center;gap:10px;padding:0 16px 12px;font-size:11px;color:var(--dim)}
+.sourcebar{display:flex;align-items:center;gap:8px 10px;padding:0 16px 12px;font-size:11px;color:var(--dim);flex-wrap:wrap}
+.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.flags{display:inline-flex;gap:3px;font-size:12px;letter-spacing:0}
+.flag-txt{font-size:9px;font-weight:700;color:var(--dim);border:1px solid var(--line);border-radius:3px;padding:0 3px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel)}
 .seg button{background:none;border:0;border-left:1px solid var(--line);color:var(--dim);font-size:11px;padding:5px 10px;cursor:pointer;
   display:flex;align-items:center;gap:5px;white-space:nowrap}
@@ -84,7 +88,7 @@ header{position:sticky;top:0;z-index:20;background:rgba(10,14,11,.94);backdrop-f
 @media (min-width:700px){
   .topics{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none}
 }
-@media (max-width:420px){ .upd{display:none} #q::placeholder{font-size:14px} .seg button .lbl-long,.reset .lbl-long{display:none} .seg button .lbl-short,.reset .lbl-short{display:inline!important} .sourcebar>span:first-child{display:none} }
+@media (max-width:420px){ .upd{display:none} #q::placeholder{font-size:14px} .seg button .lbl-long,.reset .lbl-long{display:none} .seg button .lbl-short,.reset .lbl-short{display:inline!important} .sourcebar .lbl{display:none} }
 
 .demo{margin:12px 16px 0;padding:8px 12px;border:1px dashed var(--cve);color:var(--cve);font-size:11px;border-radius:6px}
 
@@ -183,7 +187,9 @@ footer .down{color:var(--cve)}
     </div>
     <nav class="topics" id="topics" aria-label="Topics"></nav>
     <div class="sourcebar">
-      <span>From</span>
+      <span class="lbl">Where</span>
+      <div class="seg" id="regions" role="group" aria-label="Country or region"></div>
+      <span class="lbl">From</span>
       <div class="seg" id="sources" role="group" aria-label="Source type"></div>
       <button class="reset" id="reset" hidden><span class="lbl-long">Clear filters</span><span class="lbl-short" style="display:none">Clear</span></button>
     </div>
@@ -213,6 +219,13 @@ const SOURCES = {
   social:   {label:"Social",        icon:"ti-message-circle"},
   trackers: {label:"Leak trackers", short:"Trackers", icon:"ti-radar"},
 };
+const REGIONS = {
+  all: {label:"Anywhere", short:"All", flag:""},
+  GR:  {label:"Greece",   flag:"🇬🇷"},
+  CY:  {label:"Cyprus",   flag:"🇨🇾"},
+  EU:  {label:"EU",       flag:"🇪🇺"},
+  UK:  {label:"UK",       flag:"🇬🇧"},
+};
 const KIND_GROUP = {news:"news", vendor:"news", advisory:"news", social:"social", leak:"trackers", hibp:"trackers"};
 const KIND_ICON = {news:"ti-news", vendor:"ti-flask", advisory:"ti-shield-check", leak:"ti-radar", hibp:"ti-shield-search", social:"ti-message-circle"};
 const PLATFORM = {
@@ -232,6 +245,7 @@ const store = {
 seen = new Set(store.get("wall.seen", []));
 topic = TOPICS[store.get("wall.topic", "all")] ? store.get("wall.topic", "all") : "all";
 source = SOURCES[store.get("wall.source", "all")] ? store.get("wall.source", "all") : "all";
+let region = REGIONS[store.get("wall.region", "all")] ? store.get("wall.region", "all") : "all";
 const hadHistory = seen.size > 0;
 const prevVisit = store.get("wall.lastVisit", null);          // null on the very first visit
 const markVisit = () => store.set("wall.lastVisit", Date.now());
@@ -299,11 +313,12 @@ function normalize(data){
 const byTopic  = (s, t = topic)  => t === "all" || s.tag === t;
 const bySource = (s, f = source) => f === "all" || s.kinds.has(f);
 const byQuery  = s => !terms.length || terms.every(t => s.hay.includes(t));
-const visible  = s => byTopic(s) && bySource(s) && byQuery(s);
+const byRegion = (s, r = region) => r === "all" || (s.regions || []).includes(r);
+const visible  = s => byTopic(s) && bySource(s) && byRegion(s) && byQuery(s);
 
 /* ---------- controls ---------- */
 function renderControls(){
-  const pool = stories.filter(s => bySource(s) && byQuery(s));
+  const pool = stories.filter(s => bySource(s) && byRegion(s) && byQuery(s));
   $("topics").innerHTML = Object.entries(TOPICS).map(([k, v]) => {
     const n = k === "all" ? pool.length : pool.filter(s => s.tag === k).length;
     if (k !== "all" && k !== topic && !n) return "";
@@ -314,7 +329,20 @@ function renderControls(){
     `<button class="${source===k?"on":""}" data-source="${k}" aria-pressed="${source===k}">${icon(v.icon)}${
       v.short ? `<span class="lbl-long">${esc(v.label)}</span><span class="lbl-short" style="display:none">${esc(v.short)}</span>` : esc(v.label)}</button>`
   ).join("");
-  $("reset").hidden = topic === "all" && source === "all";
+  const rpool = stories.filter(s => byTopic(s) && bySource(s) && byQuery(s));
+  $("regions").innerHTML = Object.entries(REGIONS).map(([k, v]) => {
+    const n = k === "all" ? "" : rpool.filter(s => byRegion(s, k)).length;
+    const label = v.short ? `<span class="lbl-long">${esc(v.label)}</span><span class="lbl-short" style="display:none">${esc(v.short)}</span>` : esc(v.label);
+    return `<button class="${region===k?"on":""}" data-region="${k}" aria-pressed="${region===k}">${v.flag ? v.flag + " " : ""}${label}${n !== "" ? ` <span style="color:var(--faint)">${n}</span>` : ""}</button>`;
+  }).join("");
+  $("reset").hidden = topic === "all" && source === "all" && region === "all";
+}
+
+function flagsHTML(codes){
+  let c = (codes || []).slice();
+  if (c.includes("GR") || c.includes("CY")) c = c.filter(x => x !== "EU");   // EU is implied
+  if (!c.length) return "";
+  return `<span class="flags" title="${esc(c.map(x => REGIONS[x]?.label || x).join(", "))}">${c.map(x => REGIONS[x]?.flag || x).join("")}</span>`;
 }
 
 /* ---------- CVE context ---------- */
@@ -368,16 +396,22 @@ function rowsHTML(rows, {firstMark = true, groupLabel = false} = {}){
 }
 
 function bundleCard(s, isNew){
-  const n = s.sources.length, groups = s.groupsTop;
+  const rows = region === "all" ? s.sources : s.sources.filter(r => (r.regions || []).includes(region));
+  const n = rows.length;
+  let groups = s.groupsTop;
+  if (region !== "all"){
+    const cnt = {}; rows.forEach(r => cnt[r.name] = (cnt[r.name] || 0) + 1);
+    groups = Object.entries(cnt).sort((a,b) => b[1] - a[1]);
+  }
   const top = groups.slice(0, 4).map(([name, k]) => `${esc(name)} <span>${k}</span>`).join(" · ") + (groups.length > 4 ? ` · <span>+${groups.length-4} more</span>` : "");
-  const via = [...new Set(s.sources.flatMap(x => (x.via || []).map(v => v.replace(/^[^·]+·\s*/, ""))))].slice(0, 3).join(", ") || "ransomware.live";
+  const via = [...new Set(rows.flatMap(x => (x.via || []).map(v => v.replace(/^[^·]+·\s*/, ""))))].slice(0, 3).join(", ") || "ransomware.live";
   return `<article class="card ${isNew?"new":""} ${opened.has(s.id) || autoOpen(s) ? "open" : ""}" data-id="${esc(s.id)}" style="--c:var(--ransomware)">
-    <div class="meta"><span class="tag">${icon("ti-skull")}Ransomware claims</span><span>${ago(s.last)}</span>${isUnseen(s)?`<span class="new-badge">NEW</span>`:""}</div>
+    <div class="meta">${region !== "all" ? flagsHTML([region]) : ""}<span class="tag">${icon("ti-skull")}Ransomware claims</span><span>${ago(s.last)}</span>${isUnseen(s)?`<span class="new-badge">NEW</span>`:""}</div>
     <div class="title">${n} ${n===1?"company":"companies"} listed on ransomware leak sites</div>
     ${top ? `<div class="groups">Most active: ${top}</div>` : ""}
     <div class="foot"><span class="badge k-leak">${icon("ti-radar")}${esc(via)}</span>
       <button class="toggle" type="button">${opened.has(s.id) ? "Hide" : "Show"} all ${n} victims ${icon("ti-chevron-down")}</button></div>
-    <div class="detail">${rowsHTML([...s.sources].reverse(), {firstMark:false, groupLabel:true})}</div>
+    <div class="detail">${rowsHTML([...rows].reverse(), {firstMark:false, groupLabel:true})}</div>
   </article>`;
 }
 
@@ -390,7 +424,7 @@ function card(s, isNew){
   return `<article class="card ${s.socialOnly?"social-only":""} ${s.breaking?"is-brk":""} ${isNew?"new":""} ${opened.has(s.id) || autoOpen(s) ? "open" : ""}"
       data-id="${esc(s.id)}" style="--c:${c}">
     <div class="meta">${s.breaking ? `<span class="brk">BREAKING</span>` : ""}
-      <span class="tag" style="color:${T.c}">${icon(T.icon)}${esc(T.tag)}</span>
+      ${flagsHTML(s.regions)}<span class="tag" style="color:${T.c}">${icon(T.icon)}${esc(T.tag)}</span>
       ${s.socialOnly ? `<span class="via">${icon("ti-message-circle")} only on ${esc(firstPlatform)}</span>` : ""}
       <span>${ago(s.last)}</span>
       ${n >= 5 && !s.breaking ? `<span class="hot">${icon("ti-trending-up")} Trending</span>` : ""}
@@ -410,8 +444,8 @@ function card(s, isNew){
 /* ---------- render ---------- */
 function emptyHTML(){
   if (terms.length) return `<div class="empty"><b>Nothing matches “${esc(query)}”</b>Only the last 7 days are searchable. Try a company, CVE or gang name.
-    ${topic!=="all"||source!=="all" ? `<br><button data-act="reset">Search all topics and sources</button>` : ""}</div>`;
-  return `<div class="empty"><b>No ${esc(TOPICS[topic].label.toLowerCase())} stories ${source!=="all" ? "from " + esc(SOURCES[source].label.toLowerCase()) : ""} this week</b>
+    ${topic!=="all"||source!=="all"||region!=="all" ? `<br><button data-act="reset">Search all topics and sources</button>` : ""}</div>`;
+  return `<div class="empty"><b>No ${topic === "all" ? "" : esc(TOPICS[topic].label.toLowerCase()) + " "}stories ${region!=="all" ? "about " + esc(REGIONS[region].label) : ""} ${source!=="all" ? "from " + esc(SOURCES[source].label.toLowerCase()) : ""} this week</b>
     New stories arrive every 10 minutes.<br><button data-act="reset">Show everything</button></div>`;
 }
 
@@ -493,9 +527,11 @@ const moreObs = new IntersectionObserver(es => {
 
 function setTopic(t){ topic = t; store.set("wall.topic", t); limit = 120; render(); window.scrollTo({top:0, behavior:"smooth"}); }
 function setSource(s){ source = s; store.set("wall.source", s); limit = 120; render(); window.scrollTo({top:0, behavior:"smooth"}); }
-function resetFilters(){ topic = "all"; source = "all"; store.set("wall.topic","all"); store.set("wall.source","all"); limit = 120; render(); }
+function setRegion(r){ region = r; store.set("wall.region", r); limit = 120; render(); window.scrollTo({top:0, behavior:"smooth"}); }
+function resetFilters(){ topic = "all"; source = "all"; region = "all"; ["topic","source","region"].forEach(k => store.set("wall." + k, "all")); limit = 120; render(); }
 
 $("topics").addEventListener("click", e => { const b = e.target.closest("[data-topic]"); if (b) setTopic(b.dataset.topic); });
+$("regions").addEventListener("click", e => { const b = e.target.closest("[data-region]"); if (b) setRegion(b.dataset.region); });
 $("sources").addEventListener("click", e => { const b = e.target.closest("[data-source]"); if (b) setSource(b.dataset.source); });
 $("reset").addEventListener("click", resetFilters);
 $("feed").addEventListener("click", e => {

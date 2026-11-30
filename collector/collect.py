@@ -21,7 +21,7 @@ import numpy as np
 import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
-from sources import RSS, HIBP_BREACHES, CISA_KEV, RANSOMWARE_LIVE, BLUESKY, MASTODON, TELEGRAM, STRICT, SKIP_TITLE  # noqa: E402
+from sources import GNEWS_OUTLETS, RSS, HIBP_BREACHES, CISA_KEV, RANSOMWARE_LIVE, BLUESKY, MASTODON, TELEGRAM, STRICT, SKIP_TITLE  # noqa: E402
 from cluster import build_stories  # noqa: E402
 from enrich import enrich, prune, find_cves  # noqa: E402
 
@@ -75,11 +75,15 @@ def fetch_rss(name, url, kind):
     for e in feed.entries[:60]:
         title = clean_title(e.get("title"))
         link = e.get("link") or ""
+        source = name
         if "news.google.com" in url:
+            m = re.search(r"\s+-\s+([^-]+)$", title)
+            if m and name in GNEWS_OUTLETS:
+                source = m.group(1).strip()          # the real outlet, e.g. "Kathimerini"
             title = re.sub(r"\s+-\s+[^-]+$", "", title)
         if re.search(SKIP_TITLE, title, re.I):
             continue
-        if name in STRICT and not SEC_RX.search(title):
+        if name in STRICT and not is_security(title):
             continue                      # general tech / lifestyle / sponsored
         if len(title) < 15 or not link.startswith("http"):
             continue
@@ -98,7 +102,7 @@ def fetch_rss(name, url, kind):
         cves = find_cves(body)
         if len(cves) > 3:                     # round-up article: trust only the headline's CVEs
             cves = find_cves(title)
-        it = {"id": item_id(link, title), "title": title, "url": link, "source": name,
+        it = {"id": item_id(link, title), "title": title, "url": link, "source": source,
               "kind": kind, "published": iso(pub), "ext": ext}
         if cves:
             it["cves"] = cves
@@ -112,6 +116,21 @@ SEC_RX = re.compile(r"\b(breach\w*|ransom\w*|cve-\d|exploit\w*|vulnerab\w*|zero-
                     r"\w*stealer|compromis\w*|threat actors?|ddos|extort\w*|spyware|rootkit|trojan\w*|wiper|"
                     r"cisa|incident|victims?|data theft|credentials?|steal\w*|scam\w*|fraud\w*|privacy|spy\w*|surveil\w*|"
                     r"passwords?|security|cyber\w*|deepfakes?|darknet|dark web|encrypt\w*|takedown|arrest\w*)\b", re.I)
+GREEK_SEC = re.compile(r"κυβερνο|χακερ|χακαρ|διαρρο|παραβιασ|υποκλοπ|ransomware|phishing|ψαρεμ|απατ|ευπαθει|"
+                       r"κενο ασφαλειας|κακοβουλ|προσωπικ\w* δεδομεν|κωδικ|ηλεκτρονικου εγκληματος|ψηφιακ\w* απατ|"
+                       r"κυβερνοασφαλει|επιθεση|λυτρα|botnet|malware|cyber|hack|breach")
+
+
+def fold(text):
+    """lowercase + strip Greek/Latin accents, so 'Διαρροή' matches 'διαρροη'."""
+    t = unicodedata.normalize("NFD", (text or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def is_security(title):
+    return bool(SEC_RX.search(title) or GREEK_SEC.search(fold(title)))
+
+
 MOCK_RX = re.compile(r"([a-z][A-Z]){3}")      # mOcKiNg case memes
 ALERT_HDR = re.compile(r"^\W*(new )?(cyber|threat intelligence|ransomware|data breach|data leak|hacktivist|security)?"
                        r"\s*(alert|breaking|update)s?\W*$", re.I)
@@ -355,7 +374,7 @@ def main():
     blocked = {"Sophos News", "SC Media", "GBHackers"}
     prev = [p for p in prev if p["source"] not in blocked
             and not re.search(SKIP_TITLE, p["title"], re.I)
-            and (p["source"] not in STRICT or SEC_RX.search(p["title"]))
+            and (p["source"] not in STRICT or is_security(p["title"]))
             and (p["kind"] != "social" or (SEC_RX.search(p["title"]) and not MOCK_RX.search(p["title"])))]
     items = merge(prev, new)
     print(f"items: new={len(new)} prev={len(prev)} window={len(items)}")

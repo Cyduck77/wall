@@ -17,6 +17,8 @@ from collections import Counter
 
 import numpy as np
 
+from regions import detect as detect_regions, ordered as ordered_regions, fold
+
 HIGH, MID = 0.80, 0.58          # tuned for all-MiniLM-L6-v2
 FALLBACK_HIGH, FALLBACK_MID = 0.70, 0.40
 ACTIVE_H = 72
@@ -34,8 +36,9 @@ access information million billion thousands researchers research targets target
 government agency agencies microsoft google zero-day zero day remote code execution rce cisa kev wild
 claims claimed stolen leak leaked leaks exposed exposes impacts impacted affecting affected""".split())
 
+GREEK_RE = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
-TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-\.]{2,}")
+TOKEN_RE = re.compile(r"[a-z0-9\u03b1-\u03c9][a-z0-9\u03b1-\u03c9\-\.]{2,}")
 
 TAG_RULES = [
     ("ransomware", re.compile(r"ransom|extortion|leak site|lockbit|akira|qilin|blackcat|alphv|cl0p|\bclop\b|"
@@ -60,6 +63,15 @@ TAG_RULES = [
                           r"infosteal\w*|dead drops?|honeypot|fake \w+ sites?|steal logins", re.I)),
 ]
 
+GREEK_TAGS = {
+    "ransomware": re.compile(r"ransomware|λυτρα|εκβιασ"),
+    "breach": re.compile(r"διαρρο|παραβιασ|υποκλοπ|κυβερνοεπιθεσ|επιθεση χακερ|εκτεθ|προσωπικ\w* δεδομεν|κλοπη δεδομεν"),
+    "cve": re.compile(r"ευπαθει|κενο ασφαλειας|ενημερωση ασφαλειας|zero-day|cve-"),
+    "policy": re.compile(r"συνελη?φθ|συλληψ|δικογραφ|διωξη ηλεκτρονικου|προστιμ|αρχη προστασιας|νομοσχεδι|οδηγια|"
+                         r"nis ?2|υπουργ|εισαγγελ|δικαστ|ρυθμισ"),
+    "threat": re.compile(r"phishing|ψαρεμ|απατ|απατεων|κακοβουλ|ιο[υς]? |malware|botnet|ddos|sms|smishing|vishing"),
+}
+
 # accounts whose posts are mostly "group X claims victim Y" alerts
 CLAIM_ACCOUNTS = {"Bluesky · FalconFeeds", "Bluesky · HackManac"}
 GROUP_RE = re.compile(r"^(.+?) ransomware claims ", re.I)
@@ -77,8 +89,12 @@ def victim_key(v):
     return k if len(k) >= 5 else ""
 
 
+GREEK_STOP = set("""και του της των τον την στο στη στην στις στους στον για απο από με σε που ειναι οι τα το
+μετα μετά κατα κατά ενω ενώ ως προς δεν θα να""".split())
+
+
 def tokens(text):
-    return {t.strip(".-") for t in TOKEN_RE.findall(text.lower())} - STOP
+    return {t.strip(".-") for t in TOKEN_RE.findall(fold(text))} - STOP - GREEK_STOP
 
 
 def _parse(s):
@@ -128,6 +144,11 @@ def tag_story(members):
         for tag, rx in TAG_RULES:
             if rx.search(m["title"]):
                 score[tag] += 1
+        if GREEK_RE.search(m["title"]):
+            f = fold(m["title"])
+            for tag, rx in GREEK_TAGS.items():
+                if rx.search(f):
+                    score[tag] += 1
     if not score:
         return "general"
     best = max(score.values())
@@ -184,7 +205,10 @@ def build_stories(items):
                 break
             cvec = c["vec_sum"] / (np.linalg.norm(c["vec_sum"]) + 1e-9)
             s = float(vecs[i] @ cvec)
-            if s >= hi or (s >= mid and rare[i] & c["rare"]):
+            greek = bool(GREEK_RE.search(it["title"]))
+            shared = rare[i] & c["rare"]
+            if (s >= hi and not greek) or (s >= mid and shared) or \
+               (greek and (len(shared) >= 2 or (shared and s >= mid * 0.5))):
                 if s > best_score:
                     best, best_score = c, s
         if best is None:
@@ -228,6 +252,7 @@ def build_stories(items):
             "first_seen": ms[0]["published"],
             "updated": ms[-1]["published"],
             "_member_cves": [c for m in ms for c in m.get("cves", [])],
+            "regions": ordered_regions(detect_regions([m["title"] for m in ms] + [m.get("victim", "") for m in ms])),
             "sources": [{"name": m["source"], "url": m["url"], "title": m["title"],
                          "published": m["published"], "kind": m["kind"],
                          **({"platform": m["platform"]} if m.get("platform") else {})} for m in srcs],
@@ -278,9 +303,12 @@ def bundle_claims(stories):
         groups = Counter(claim_group(c) for c in claims)
         rows = []
         for c in claims:
-            rows.append({"name": claim_group(c), "url": c["url"], "title": c["title"],
-                         "published": c["first_seen"], "kind": "leak",
-                         "via": sorted({x["name"] for x in c["sources"]})})
+            row = {"name": claim_group(c), "url": c["url"], "title": c["title"],
+                   "published": c["first_seen"], "kind": "leak",
+                   "via": sorted({x["name"] for x in c["sources"]})}
+            if c.get("regions"):
+                row["regions"] = c["regions"]
+            rows.append(row)
         keep.append({
             "id": "claims-" + day,
             "bundle": "claims",
@@ -293,5 +321,6 @@ def bundle_claims(stories):
             "first_seen": claims[0]["first_seen"],
             "updated": max(c["first_seen"] for c in claims),
             "sources": rows,
+            "regions": ordered_regions({r for row in rows for r in row.get("regions", [])}),
         })
     return keep
