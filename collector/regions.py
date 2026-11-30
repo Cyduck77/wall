@@ -45,8 +45,24 @@ RULES = {
     "EU": re.compile(
         r"\beu\b|european union|european commission|european parliament|\beuropol\b|\beurojust\b|\benisa\b|"
         r"cert-eu|\bnis ?2\b|\bgdpr\b|\bdora\b|cyber resilience act|\bedps\b|"
-        r"ευρωπαικ|\bε\.ε\.|κομισιον|ευρωπολ|" + EU_NAMES),
+        r"ευρωπαικ|\bε\.ε\.|κομισιον|ευρωπολ|"
+        r"βελγ|γαλλ|γερμαν|ισπαν|ιταλ|δανι[αο]|ολλανδ|σουηδ|φινλανδ|πολων|αυστρι|πορτογαλ|ιρλανδ|ρουμαν|βουλγαρ|"
+        r"κροατ|τσεχ|σλοβακ|σλοβεν|ουγγαρ|εσθον|λετον|λιθουαν|λουξεμβουργ|μαλτ|" + EU_NAMES),
 }
+# Greek-language headlines about domestic institutions rarely say "Greece":
+# count them as GR when they name a Greek-style institution and no foreign place.
+GREEK_SCRIPT = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+DOMESTIC = re.compile(
+    r"μαξιμου|μητσοτακ|πρωθυπουργ|\bευπ\b|γεεθα|υπουργει|κυβερνητικ|κυβερνηση|βουλη|δημο[υςι]|δημαρχ|"
+    r"περιφερει|νοσοκομει|πανεπιστημ|σχολει|εφορι|αστυνομ|\bελ\.?ας\b|δικαστ|εισαγγελ|τραπεζ|"
+    r"ενοπλες δυναμεις|στρατ[οι]|ναυτικ|πολεμικη αεροπορια|πυροσβεστικ|λιμενικ|εφκα|ταχυδρομ|ελτα|"
+    r"ηλεκτρονικου εγκληματος|δεη|ευδαπ|οτε\b")
+FOREIGN = re.compile(
+    r"ηπα\b|αμερικ|\bcia\b|\bfbi\b|\bnsa\b|πενταγων|ουασινγκτον|τραμπ|βρεταν|ηνωμενο βασιλειο|ην\. βασιλειο|"
+    r"λονδιν|ντα[ου]νινγκ|γαλλ|γερμαν|ισπαν|ιταλ|ρωσ|μοσχα|ουκραν|κιν[αεζ]|πεκιν|ιραν|ισραηλ|τουρκ|κυπρ|"
+    r"κομισιον|ευρωπαικ|\bε\.?ε\.?\b|βελγ|δανι|ολλανδ|σουηδ|νορβηγ|φινλανδ|πολων|αυστρ|ελβετ|ιαπων|ινδι|κορε|"
+    r"αυστραλ|καναδ|μεξικ|βραζιλ|fifa|la liga|\bnato\b|\bνατο\b|πουτιν|ζελενσκ|χαμας|ταιβαν")
+
 FLAGS = {"GR": "🇬🇷", "CY": "🇨🇾", "UK": "🇬🇧", "EU": "🇪🇺"}
 FLAG_CODES = {"🇬🇷": "GR", "🇨🇾": "CY", "🇬🇧": "UK", "🇪🇺": "EU"}
 TLD = {"GR": re.compile(r"\.gr\b"), "CY": re.compile(r"\.(com\.)?cy\b"), "UK": re.compile(r"\.(co\.)?uk\b")}
@@ -85,6 +101,8 @@ def detect(texts):
                 found.add("EU")
             if cc == "GB":
                 found.add("UK")
+        if GREEK_SCRIPT.search(t) and not found and DOMESTIC.search(f) and not FOREIGN.search(f):
+            found.add("GR")
     if found & {"GR", "CY"}:
         found.add("EU")
     return found
